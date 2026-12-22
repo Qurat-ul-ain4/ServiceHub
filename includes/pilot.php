@@ -63,8 +63,8 @@ function pilotVerify(PDO $db,$uid,$role,$p){
         $entry=pilotOne($db,'SELECT * FROM sh_checks WHERE provider_id=?',[$id]);
         if(pilotChecked($row,$entry))return false;
     }elseif($role==='admin'){
-        if(!in_array($mark,['checked','revoked'],true))return false;
-        if($mark==='checked'&&($row['approval_status']!=='approved'||!pilotNumber((string)$row['phone'])||!trim($row['location']??'')||empty($p['identity'])||empty($p['called'])||empty($p['area'])))return false;
+        if((int)$row['user_id']===(int)$uid||!in_array($mark,['checked','revoked'],true))return false;
+        if($mark==='checked'&&(!in_array($row['approval_status'],['approved','pending'],true)||!pilotNumber((string)$row['phone'])||!trim($row['location']??'')||empty($p['identity'])||empty($p['called'])||empty($p['area'])))return false;
     }else return false;
     return $db->prepare('REPLACE INTO sh_checks(provider_id,fingerprint,stage,reviewer) VALUES(?,?,?,?)')->execute([$id,$hash,$mark,$role==='admin'?$uid:null]);
 }
@@ -84,4 +84,30 @@ function pilotReceipt(PDO $db,$uid,$role,$p){
         }else throw new RuntimeException();
         $db->commit();return true;
     }catch(Throwable $e){if($db->inTransaction())$db->rollBack();return false;}
+}
+
+// Separate from public profiles and the operational export.
+function shPrivateKey(){
+    $key=base64_decode((string)getenv('SERVICEHUB_PROVIDER_KEY'),true);
+    if(!is_string($key)||strlen($key)!==32||!function_exists('openssl_encrypt')||!in_array('aes-256-gcm',openssl_get_cipher_methods(),true))return null;
+    return $key;
+}
+function shPrivateFields($post){
+    $id=trim($post['cnic']??'');
+    $wallet=trim($post['wallet']??'');
+    $address=trim($post['private_address']??'');
+    if(!preg_match('/^[0-9]{5}-?[0-9]{7}-?[0-9]$/D',$id)||!preg_match('/^03[0-9]{9}$/D',$wallet)||strlen($address)<5||strlen($address)>600||empty($post['private_consent']))return null;
+    return ['cnic'=>str_replace('-','',$id),'wallet'=>$wallet,'address'=>$address];
+}
+function shProtect($key,$provider,$fields){
+    $iv=random_bytes(12);
+    $cipher=openssl_encrypt(json_encode($fields,JSON_THROW_ON_ERROR),'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag,'provider:'.$provider);
+    if($cipher===false)throw new RuntimeException();
+    return base64_encode($iv.$tag.$cipher);
+}
+function shReadPrivate($key,$provider,$payload){
+    $raw=base64_decode($payload,true);
+    if(!$key||!$raw||strlen($raw)<29)return null;
+    $json=openssl_decrypt(substr($raw,28),'aes-256-gcm',$key,OPENSSL_RAW_DATA,substr($raw,0,12),substr($raw,12,16),'provider:'.$provider);
+    return $json===false?null:json_decode($json,true);
 }

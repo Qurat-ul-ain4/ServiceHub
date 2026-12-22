@@ -21,6 +21,7 @@ if (isset($_SESSION['user_id'])) {
 
 $error = '';
 $success = '';
+$vault=shPrivateKey();
 
 $fullName = '';
 $email = '';
@@ -71,6 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error='Read and accept the service terms to register.';
         } elseif ($role==='provider' && (!pilotNumber($phone)||$location===''||strlen($location)>150)) {
             $error='Providers need a Pakistani mobile number and service area (up to 150 characters).';
+        } elseif ($role==='provider' && empty($_POST['id_review'])) {
+            $error='Agree to show your original CNIC for manual review.';
+        } elseif ($role==='provider' && !$vault && (isset($_POST['cnic'])||isset($_POST['private_address'])||isset($_POST['wallet']))) {
+            $error='Private storage unavailable. Do not submit identity details.';
+        } elseif ($role==='provider' && $vault && !shPrivateFields($_POST)) {
+            $error='Check your CNIC, Easypaisa number, private address and consent.';
         } elseif (strlen($fullName) > 100) {
             $error = 'Name must not exceed 100 characters.';
 
@@ -132,6 +139,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         PASSWORD_DEFAULT
                     );
 
+                    if($role==='provider'){
+                        pilotSchema($pdo);
+                        if($vault)$pdo->exec("CREATE TABLE IF NOT EXISTS sh_provider_private (provider_id BIGINT PRIMARY KEY, payload TEXT NOT NULL, consent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+                    }
                     // Start database transaction
                     $pdo->beginTransaction();
 
@@ -184,6 +195,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'location' => $location !== '' ? $location : null,
                             'experience_years' => (int) $experienceYears
                         ]);
+                        $pid=(int)$pdo->lastInsertId();
+                        if($vault){
+                            $sealed=shProtect($vault,$pid,shPrivateFields($_POST));
+                            $pdo->prepare('INSERT INTO sh_provider_private(provider_id,payload) VALUES(?,?)')->execute([$pid,$sealed]);
+                        }
+                        $profile=pilotProvider($pdo,$pid);
+                        $pdo->prepare("INSERT INTO sh_checks(provider_id,fingerprint,stage) VALUES(?,?,'requested')")->execute([$pid,pilotFingerprint($profile)]);
                     }
 
                     // Commit transaction
@@ -198,7 +216,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit;
                 }
 
-            } catch (PDOException $e) {
+            } catch (Throwable $e) {
 
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
@@ -407,9 +425,22 @@ require_once __DIR__ . '/../includes/header.php';
 
                             </div>
 
-                            <div class="alert alert-info">
-                                Provider accounts require admin approval
-                                before their services can be listed publicly.
+                            <div class="border rounded-3 p-3 mb-3">
+                                <strong>Identity review · شناخت کی تصدیق</strong>
+                                <p>Use your full legal name. Enter only your public service area above. Never put your CNIC, wallet or home address in the public description.</p>
+                                <label><input name="id_review" type="checkbox" value="1"> I agree to show my original CNIC in person. The admin will check my name, phone and area before approval.</label>
+                                <?php if($vault): ?>
+                                <fieldset class="mt-3">
+                                <legend class="h6">Private provider information</legend>
+                                <label>CNIC number<input class="form-control" autocomplete="off" name="cnic" maxlength="15" inputmode="numeric"></label>
+                                <label>Easypaisa number<input class="form-control" autocomplete="off" name="wallet" maxlength="11" inputmode="tel" placeholder="03XXXXXXXXX"></label>
+                                <label>Private address<textarea class="form-control" autocomplete="off" name="private_address" maxlength="200"></textarea></label>
+                                <p>No PIN, OTP or ID photo. Entering a wallet does not verify ownership or activate payouts.</p>
+                                <label><input type="checkbox" name="private_consent" value="1"> I consent to encrypted storage for review and future payout setup. See the privacy notice.</label>
+                                </fieldset>
+                                <?php else: ?>
+                                <p class="small mt-2 mb-0">Private uploads are off. Keep your CNIC number, address and wallet offline. We save the review request and result.</p>
+                                <?php endif; ?>
                             </div>
 
                         </div>

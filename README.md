@@ -49,3 +49,11 @@ With Node 24, run `npm install` then `npm test`. The suite exercises simulated s
 This public version uses a clean schema, environment-based configuration and local role guards. For hosting, publish the PHP application and assets only. Keep SQL, tests, configuration secrets, backups and version control metadata outside public directories. Use TLS, private backups and an appropriate privacy review before collecting real data.
 
 The encrypted operations export omits passwords, push subscriptions, signing keys and audio. Keep a separate full database backup. Use `node tests/restore.cjs snapshot.shbackup` with the passphrase supplied via standard input to verify an export offline.
+
+## Provider identity review
+
+New providers consent to a manual review. An administrator checks the original CNIC in person, calls the registered phone and confirms the service area under **Help → Provider checks**. The administrator can then approve the listing under **Providers**. An old or revoked check cannot authorize a new approval. This manual process does not query NADRA or verify ownership of an Easypaisa account.
+
+Private data collection defaults to off. Under that setting, keep identity numbers, private addresses and wallet details out of all fields. Before enabling collection, arrange appropriate restricted hosting, retention and deletion procedures, and legal review. Configure a dedicated base64-encoded random 32-byte key in the server secret store as `SERVICEHUB_PROVIDER_KEY`, with PHP OpenSSL AES-256-GCM support. Never commit or log the key. Keep a recoverable secure backup separately from the database. Changing the key requires migration of existing records.
+
+When enabled, the separate private table stores an encrypted CNIC number, Easypaisa mobile number and address with a consent timestamp. Only masked number endings are shown in the admin review. Operational exports exclude this table. This feature does not enable checkout, transfers or payouts.

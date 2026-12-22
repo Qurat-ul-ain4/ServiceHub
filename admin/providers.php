@@ -3,6 +3,8 @@
 require_once __DIR__ . '/../includes/admin_auth.php';
 require_once __DIR__ . '/../config/database.php';
 
+require_once __DIR__.'/../includes/pilot.php';
+header('Cache-Control: private, no-store');
 // Generate CSRF token
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -28,18 +30,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$providerId || !in_array($newStatus, ['pending', 'approved', 'rejected'], true)) {
         $message = 'Invalid provider request.';
     } else {
-        $sql = "UPDATE provider_profiles
-                SET approval_status = :status
-                WHERE id = :id";
-
-        $stmt = $pdo->prepare($sql);
-
-        $stmt->execute([
-            ':status' => $newStatus,
-            ':id' => $providerId
-        ]);
-
-        $message = 'Provider status updated successfully.';
+        try {
+            pilotSchema($pdo);
+            $pdo->beginTransaction();
+            $profile=pilotOne($pdo,'SELECT id FROM provider_profiles WHERE id=? FOR UPDATE',[$providerId]);
+            if(!$profile)throw new RuntimeException();
+            if($newStatus==='approved'){
+                $details=pilotProvider($pdo,$providerId);
+                $check=pilotOne($pdo,'SELECT * FROM sh_checks WHERE provider_id=? FOR UPDATE',[$providerId]);
+                if(!$check||empty($check['reviewer'])||!pilotChecked($details,$check)){
+                    throw new RuntimeException();
+                }
+            }
+            $pdo->prepare('UPDATE provider_profiles SET approval_status=? WHERE id=?')->execute([$newStatus,$providerId]);
+            if($newStatus!=='approved'){
+                $pdo->prepare("UPDATE sh_checks SET stage='revoked' WHERE provider_id=?")->execute([$providerId]);
+            }
+            $pdo->commit();
+            $message='Provider status updated successfully.';
+        } catch(Throwable $e) {
+            if($pdo->inTransaction())$pdo->rollBack();
+            $message='Status unchanged. Approval requires a current original CNIC, phone and service area check. Review the profile and retry.';
+        }
     }
 }
 
@@ -72,6 +84,7 @@ require_once __DIR__ . '/../includes/header.php';
         Review provider applications and manage approval status.
     </p>
 
+    <p><a href="/help.php#checks">Review original CNIC and contact details</a> before approving a listing.</p>
     <?php if ($message): ?>
         <div class="alert alert-info">
             <?= htmlspecialchars($message) ?>

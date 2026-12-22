@@ -110,8 +110,8 @@ foreach($rows as $item): ?>
 </section>
 <section id="checks">
 <h2>Provider checks</h2>
-<p>Approval allows a provider to list a service. An <strong>Identity checked</strong> badge means an administrator has also compared the provider’s name with their original ID in person, called their number and confirmed their service area. This is a manual review, not a government background check.</p>
-<p>Do not upload an ID card. Request review here after completing the business profile. Changes to contact or business details require a fresh check.</p>
+<p>New providers must show their original CNIC before listing approval. An <strong>Identity checked</strong> badge means an administrator has also compared the provider’s name with their original ID in person, called their number and confirmed their service area. This is a manual review, not a government background check.</p>
+<p>Do not upload an ID card. Registration automatically requests review. Earlier accounts may request it here. Changes to contact or business details require a fresh check.</p>
 <?php if(!$uid): ?><a href="/auth/register.php">Register as a provider</a><?php endif; ?>
 <?php if($ready&&($admin||$role==='provider')):
 $q=$pdo->prepare('SELECT p.id AS provider_id,p.business_name,p.approval_status,p.location,u.full_name AS provider_name,u.email,u.phone,c.stage,c.fingerprint,c.changed FROM provider_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN sh_checks c ON c.provider_id=p.id '.($admin?'':'WHERE p.user_id=? ')."ORDER BY (c.stage='requested') DESC,p.id DESC");
@@ -127,13 +127,23 @@ $checked=pilotChecked($p,$p);
 <?php if(!pilotNumber((string)$p['phone']) || !trim($p['location']??'')): ?>
 <p>Complete your service area and Pakistani mobile number before review. For phone changes open an account support ticket.</p>
 <?php endif; ?>
+<?php if($admin && shPrivateKey()):
+try{
+    $vaultRow=pilotOne($pdo,'SELECT payload FROM sh_provider_private WHERE provider_id=?',[$p['provider_id']]);
+    if($vaultRow){
+        $private=shReadPrivate(shPrivateKey(),$p['provider_id'],$vaultRow['payload']);
+        echo $private?'<p>CNIC ending in '.pilotEscape(substr($private['cnic'],-4)).' · Easypaisa ending in '.pilotEscape(substr($private['wallet'],-4)).' (unverified)</p>':'<p>Unable to read private record. Hold approval.</p>';
+        unset($private);
+    }
+}catch(Throwable $e){echo '<p>Private record unavailable.</p>';}
+endif; ?>
 <?php if($admin||!$checked): ?>
 <form method="post"><?php pilotPost('verify'); ?>
 <input type="hidden" name="provider" value="<?= (int)$p['provider_id'] ?>"><input type="hidden" name="current" value="<?= pilotFingerprint($p) ?>">
 <?php if($admin&&$checked): ?>
 <button class="btn btn-outline-danger" name="mark" value="revoked">Remove badge</button>
-<?php elseif($admin&&$p['approval_status']==='approved'): ?>
-<label><input type="checkbox" name="identity" required> Original ID checked in person and name matched</label>
+<?php elseif($admin&&in_array($p['approval_status'],['pending','approved'],true)): ?>
+<label><input type="checkbox" name="identity" required> Original CNIC checked in person and legal name matched</label>
 <label><input type="checkbox" name="called" required> Phone verified by call</label>
 <label><input type="checkbox" name="area" required> Service area confirmed</label>
 <button class="btn btn-primary" name="mark" value="checked">Confirm manual check</button>
@@ -167,7 +177,7 @@ $r=$receipts[$b['id']]??null; ?>
 <p>The assigned provider sees your name, current phone number and email, visit time, address, notes and any attached audio. Administrators manage accounts, bookings, verification records and support tickets. Providers should use customer information only to fulfil a booking.</p>
 <p>Browser speech recognition may send audio to your browser’s speech service. Local Whisper mode downloads software and model files to your device. A separate voice attachment is saved with your booking. Optional alerts use a browser push subscription and the browser vendor’s delivery service. Turn alerts off on shared devices.</p>
 <p>We use InfinityFree hosting and external providers for fonts, browser libraries and speech models. These providers can receive network information such as your IP address. Account, support, payment and booking records, including attachments, can remain stored after cancellation. There is no automatic deletion schedule. Administrators can keep encrypted operational backups.</p>
-<p>Use the Privacy topic in Support to request access, correction or deletion. Do not submit identity documents or passwords. Manual verification stores a check result, not an ID photo.</p>
+<p>Use the Privacy topic in Support to request access, correction or deletion. Do not submit identity documents or passwords. Manual review records its status and reviewer. We do not request ID photos. Where private storage is enabled, provider registration collects a CNIC number, private address and Easypaisa number with consent. These are encrypted separately for review and future payout setup. No payout is enabled. Request removal through Privacy support.</p>
 </section>
 <section id="terms">
 <h2>Service terms</h2>
