@@ -1,0 +1,11 @@
+<?php
+define('APP_NAME','ServiceHub');
+define('BASE_URL','');
+date_default_timezone_set('Asia/Karachi');
+ini_set('display_errors','0');
+if(session_status()===PHP_SESSION_NONE){
+    ini_set('session.use_strict_mode','1');
+    session_set_cookie_params(['secure'=>!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off','httponly'=>true,'samesite'=>'Lax','path'=>'/']);
+    session_start();
+}
+$_SESSION['csrf_token']??=bin2hex(random_bytes(32));

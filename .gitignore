@@ -1,0 +1,11 @@
+.env*
+*.log
+*.shbackup
+*.zip
+*.sql
+!schema.sql
+node_modules/
+vendor/
+config/local*
+uploads/
+backups/
