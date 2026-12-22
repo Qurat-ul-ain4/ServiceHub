@@ -27,7 +27,6 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $op=$_POST['op']??'';
         if($op==='report'&&!$admin&&pilotThrottle($pdo,'help-'.$uid,''))$ok=pilotReport($pdo,$uid,$role,$_POST);
         if($op==='verify'){$ok=pilotVerify($pdo,$uid,$role,$_POST);$section='checks';}
-        if($op==='receipt'){$ok=pilotReceipt($pdo,$uid,$role,$_POST);$section='receipts';}
         if($op==='reply'&&$admin&&in_array($_POST['stage']??'', ['Open','Reviewing','Resolved'],true)){
             $answer=trim($_POST['reply']??'');
             if(strlen($answer)>=2 && strlen($answer)<=6000){
@@ -147,7 +146,7 @@ $checked=pilotChecked($p,$p);
 <?php if($uid&&!$admin&&$ready): ?>
 <section id="receipts">
 <h2>Payment records</h2>
-<p>For completed visits only. Pay the provider directly after checking their name and agreed price. ServiceHub does not collect, transfer or verify funds. Only record an actual payment. Never enter a payment PIN here.</p>
+<p>Read-only history. These entries are statements by users. ServiceHub has not verified that funds moved. For a disagreement, open a Payment ticket with the booking number.</p>
 <?php $count=0;
 $q=$pdo->prepare('SELECT r.* FROM sh_receipts r JOIN bookings b ON b.id=r.booking_id JOIN provider_profiles pp ON pp.id=b.provider_id WHERE '.$own.'=?');
 $q->execute([$uid]);$receipts=[];foreach($q as $r)$receipts[$r['booking_id']]=$r;
@@ -156,20 +155,7 @@ $r=$receipts[$b['id']]??null; ?>
 <article>
 <strong>#<?= (int)$b['id'].' · '.pilotEscape($b['service_name']).' · '.pilotEscape($b['booking_date']) ?></strong>
 <?php if($r): ?><p><?= pilotEscape($r['state']).' · '.pilotEscape($r['channel']).' · PKR '.pilotEscape($r['amount']) ?></p><?php endif; ?>
-<form method="post"><?php pilotPost('receipt'); ?>
-<input type="hidden" name="booking" value="<?= (int)$b['id'] ?>">
-<?php if($role==='customer'&&(!$r||$r['state']==='Disputed')): ?>
-<label>Payment method<select class="form-select" name="channel"><option>Cash</option><option>JazzCash</option><option>Easypaisa</option></select></label>
-<label>Amount paid in PKR<input class="form-control" name="amount" type="number" min="0.01" max="9999999.99" step="0.01" required></label>
-<label><input type="checkbox" required name="paid"> I already paid the provider directly.</label>
-<button class="btn btn-primary">Report payment</button>
-<?php elseif($role==='provider'&&$r&&$r['state']==='Reported'): ?>
-<input type="hidden" name="expected" value="<?= pilotEscape($r['amount']) ?>"><input type="hidden" name="channel" value="<?= pilotEscape($r['channel']) ?>">
-<p>Check the money in your own account before confirming.</p>
-<button name="decision" value="Received" class="btn btn-primary">I received it</button>
-<button name="decision" value="Disputed" class="btn btn-outline-danger">Report mismatch</button>
-<?php elseif(!$r): ?>No payment reported.<?php endif; ?>
-</form>
+<?php if(!$r): ?>No historical report.<?php endif; ?>
 </article>
 <?php endforeach;if(!$count)echo '<p class="text-muted">No completed visits yet.</p>'; ?>
 </section>
@@ -187,7 +173,10 @@ $r=$receipts[$b['id']]??null; ?>
 <h2>Service terms</h2>
 <p>ServiceHub is a local booking pilot. Use accurate details and only offer work you are qualified to perform. Confirm the scope, location, price and travel charges together. A pending request is not an appointment. Providers can decline requests. A counteroffer changes the agreed price only when accepted.</p>
 <p>Customers may cancel pending or accepted bookings. Providers may cancel accepted visits. Check the dashboard for changes because device alerts may be delayed. Mark work complete only after the visit. Reviews must relate to genuine completed work.</p>
-<p>Customers and providers settle payments directly. JazzCash and Easypaisa selections are preferences or self-reported records. They do not initiate transfers. Report payment disputes, misleading listings, unsafe conduct or harassment through Support. ServiceHub does not provide emergency response.</p>
+<h3>Test bookings and payments</h3>
+<p>New bookings are previews only. Do not request or send cash, wallet transfers or deposits. Online checkout is unavailable. ServiceHub cannot verify or guarantee recovery of off-platform payments. Screenshots and personal claims are not payment verification. Existing bookings remain on your dashboard. Report concerns through Support. Your statutory rights are unaffected.</p>
+<p lang="ur" dir="rtl">نئی بکنگ صرف مشق کے لیے ہے۔ نقد یا براہ راست رقم نہ دیں۔ ویب سائٹ سے باہر ادائیگی کی تصدیق یا واپسی کی ضمانت نہیں ہے۔</p>
+<p lang="ps" dir="rtl">نوې بکینګ یوازې د تمرین لپاره دی. نغدې پیسې مه ورکوئ او پیسې مه لېږئ. له وېبپاڼې بهر د پیسو تایید یا بېرته ورکول تضمین نه دي.</p>
 </section>
 </main>
 <?php require __DIR__.'/includes/footer.php'; ?>

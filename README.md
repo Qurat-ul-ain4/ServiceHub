@@ -2,6 +2,8 @@
 
 [Live website](https://qurat-ul-ain.kesug.com/index.php) · [Voice booking](https://qurat-ul-ain.kesug.com/index.php#sh-guide)
 
+**Test mode** · New requests are browser previews only. No appointments, provider alerts or transfers are created. Use fictional details. Do not pay outside the site.
+
 A web development semester project by **Qurat ul ain Inam**. Customers can describe a task in Urdu, Pashto or English, compare local services and review a booking before sending it.
 
 ## Try a request
@@ -18,7 +20,7 @@ The guide looks for a plumber in Peshawar for tomorrow at 10 AM, with a proposed
 | Marketplace | KPK listings first, category and area filters, provider-declared urgent visits and female staff availability. |
 | Booking | Offers, counteroffers, cancellations, post-visit reviews and private audio playback. |
 | Trust | Provider approval and a separate manual identity check. Support tickets and replies are scoped by account. |
-| Payments | Customers record direct cash, JazzCash or Easypaisa payments after service. Providers confirm or dispute them. No money is transferred by the app. |
+| Payments | Checkout is disabled. Historical payment claims are read-only and unverified. |
 | Notifications | Opt-in Web Push and persistent dashboard alerts. Push requires HTTPS and a compatible device. |
 
 ## How location search works

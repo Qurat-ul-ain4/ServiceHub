@@ -4,11 +4,13 @@ require_once __DIR__ . '/../includes/customer_auth.php';
 require_once __DIR__ . '/../config/database.php';
 
 
-function shTables(PDO $pdo) {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS sh_prefs (provider_id BIGINT PRIMARY KEY, women TINYINT DEFAULT 0, urgent TINYINT DEFAULT 0) ENGINE=InnoDB");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS sh_terms (booking_id BIGINT PRIMARY KEY, offer INT NULL, counter INT NULL, agreed DECIMAL(12,2) NULL, women TINYINT DEFAULT 0, urgent TINYINT DEFAULT 0, paypref VARCHAR(16) NOT NULL) ENGINE=InnoDB");
+// Preview only. Reject old forms before any booking, audio or alert writes.
+if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+    header('Allow: GET');
+    http_response_code(405);
+    exit('Test mode. No booking was created. Do not pay anyone.');
 }
-
+if(isset($_GET['sent'])){header('Location: /customer/dashboard.php');exit;}
 date_default_timezone_set('Asia/Karachi');
 $serviceId = filter_input(INPUT_GET, 'service_id', FILTER_VALIDATE_INT);
 if (!$serviceId) {
@@ -38,33 +40,6 @@ if (!$service || pilotDemo($service)) {
     exit('This service is currently unavailable.');
 }
 
-function serviceHubExtras(PDO $pdo) {
-    $pdo->exec("CREATE TABLE IF NOT EXISTS sh_voice (booking_id BIGINT PRIMARY KEY, mime VARCHAR(40) NOT NULL, clip MEDIUMBLOB NOT NULL) ENGINE=InnoDB");
-    $pdo->exec("CREATE TABLE IF NOT EXISTS sh_contact (provider_id BIGINT PRIMARY KEY, phone VARCHAR(16) NOT NULL) ENGINE=InnoDB");
-}
-
-if (isset($_GET['sent'])) {
-    $q=$pdo->prepare("SELECT c.phone FROM bookings b JOIN sh_contact c ON c.provider_id=b.provider_id WHERE b.id=? AND b.customer_id=? AND b.service_id=? AND b.status='pending'");
-    $q->execute([(int)$_GET['sent'],(int)$_SESSION['user_id'],$serviceId]);
-    $number=$q->fetchColumn();
-    $pageTitle='Booking sent';
-    require __DIR__.'/../includes/header.php';
-    ?>
-    <main class="container py-5">
-    <h1>Booking request sent</h1>
-    <p>Your request is waiting for the provider to respond.</p>
-    <?php if ($number && preg_match('/^[1-9][0-9]{7,14}$/D',$number)):
-        $body=rawurlencode('New ServiceHub booking #'.(int)$_GET['sent'].'. Please check your provider dashboard.');
-    ?>
-    <h2 class="h5">Notify the provider now · اطلاع دیں</h2>
-    <p>Optional. Your phone number will be visible to the provider. Press Send in your messaging app. SMS charges may apply.</p>
-    <a class="btn btn-success" rel="noreferrer" target="_blank" href="https://wa.me/<?= $number ?>?text=<?= $body ?>">WhatsApp</a>
-    <a class="btn btn-outline-primary" href="sms:+<?= $number ?>?body=<?= $body ?>">SMS</a>
-    <?php endif; ?>
-    <p class="mt-4"><a href="<?= BASE_URL ?>/customer/dashboard.php">View my bookings</a></p>
-    </main>
-    <?php require __DIR__.'/../includes/footer.php';exit;
-}
 $pref=[];
 try {
     $q=$pdo->prepare('SELECT women,urgent FROM sh_prefs WHERE provider_id=?');
@@ -77,153 +52,8 @@ $error = '';
 $bookingDate = '';
 $bookingTime = '';
 
-$phoneStmt = $pdo->prepare(
-    'SELECT phone FROM users WHERE id = :user_id LIMIT 1'
-);
-$phoneStmt->execute(['user_id' => (int) $_SESSION['user_id']]);
-$phone = (string) ($phoneStmt->fetchColumn() ?: '');
-
-$address = '';
-$notes = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $token = $_POST['csrf_token'] ?? '';
-    if (!is_string($token) || !hash_equals($_SESSION['csrf_token'], $token)) {
-        http_response_code(403);
-        exit('Invalid security token. Refresh the page and try again.');
-    }
-
-    foreach (['booking_date','booking_time','phone','address','notes','offer'] as $field) {
-        if (isset($_POST[$field]) && (!is_string($_POST[$field]) || strpos($_POST[$field],chr(0))!==false)) {
-            http_response_code(400);exit('Invalid booking details.');
-        }
-    }
-    $bookingDate = trim($_POST['booking_date'] ?? '');
-    $bookingTime = trim($_POST['booking_time'] ?? '');
-    $phone = trim($_POST['phone'] ?? '');
-    $address = trim($_POST['address'] ?? '');
-    $notes = trim($_POST['notes'] ?? '');
-
-    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $bookingDate);
-    $validDate = $date && $date->format('Y-m-d') === $bookingDate;
-    $validTime = preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $bookingTime) === 1;
-    $phoneDigits = preg_replace('/\D/', '', $phone);
-
-    $offerText=trim((string)($_POST['offer']??''));
-    $offer=$offerText===''?null:filter_var($offerText,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>9999999]]);
-    $paypref=$_POST['paypref']??'Discuss';
-    $women=(int)isset($_POST['women']);
-    $urgent=(int)isset($_POST['urgent']);
-    if ($offer===false || !in_array($paypref,['Discuss','Cash','JazzCash','Easypaisa'],true)) $error='Check your offer and payment preference.';
-    if (($women && empty($pref['women'])) || ($urgent && empty($pref['urgent']))) $error='Provider does not offer this option. Choose a different listing.';
-    $audio=null;
-    $upload=$_FILES['voice'] ?? null;
-    if ($upload && $upload['error']!==UPLOAD_ERR_NO_FILE) {
-        if ($upload['error']!==UPLOAD_ERR_OK || $upload['size']>1048576 || !is_uploaded_file($upload['tmp_name'])) {
-            $error='Choose an audio file under 1 MB.';
-        } else {
-            if (!class_exists('finfo')) { $error='Audio unavailable. Please use text.'; } else {
-            $audio=file_get_contents($upload['tmp_name']);
-            $mime=(new finfo(FILEINFO_MIME_TYPE))->buffer($audio);
-            $formats=['audio/webm'=>'audio/webm','video/webm'=>'audio/webm','audio/mp4'=>'audio/mp4','video/mp4'=>'audio/mp4','audio/x-m4a'=>'audio/mp4','audio/ogg'=>'audio/ogg','application/ogg'=>'audio/ogg','audio/mpeg'=>'audio/mpeg','audio/wav'=>'audio/wav','audio/x-wav'=>'audio/wav'];
-            if (!$audio || !isset($formats[$mime])) $error='Unsupported recording. Try WebM, M4A, MP3, Ogg or WAV.';
-            }
-        }
-    }
-    if ($error!=='') {
-        $audio=null;
-    } elseif (!$validDate || $bookingDate < date('Y-m-d')) {
-        $error = 'Choose a valid booking date today or later.';
-    } elseif (!$validTime) {
-        $error = 'Choose a valid booking time.';
-    } elseif ($bookingDate===date('Y-m-d') && $bookingTime<=date('H:i')) {
-        $error='Select a time in the future.';
-    } elseif (
-        !preg_match('/^[0-9+().\s-]{7,20}$/', $phone) ||
-        strlen($phoneDigits) < 7 ||
-        strlen($phoneDigits) > 15
-    ) {
-        $error = 'Enter a valid phone number (7 to 15 digits).';
-    } elseif ($address === '' || strlen($address) > 255) {
-        $error = 'Enter an address of no more than 255 characters.';
-    } elseif (strlen($notes) > 5000) {
-        $error = 'Notes must not exceed 5,000 characters.';
-    } else {
-        try {
-        if ($audio!==null) serviceHubExtras($pdo);
-        $hasTerms=$offer!==null||$women||$urgent||$paypref!=='Discuss';
-        if ($hasTerms) shTables($pdo);
-        $pdo->beginTransaction();
-        // Serialize submissions for this customer so retries cannot duplicate an active request.
-        $check=$pdo->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');
-        $check->execute([(int)$_SESSION['user_id']]);
-        if(!$check->fetchColumn()) throw new RuntimeException();
-        $check=$pdo->prepare("SELECT id FROM bookings WHERE customer_id=? AND service_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','accepted') LIMIT 1 FOR UPDATE");
-        $check->execute([(int)$_SESSION['user_id'],(int)$service['id'],$bookingDate,$bookingTime.':00']);
-        if($check->fetchColumn()){
-            $error='You already requested this service for that time. Check My Bookings before trying again.';
-            throw new RuntimeException();
-        }
-        // Save the phone number to the customer's account.
-        $phoneUpdate = $pdo->prepare(
-            'UPDATE users SET phone = :phone WHERE id = :user_id'
-        );
-        $phoneUpdate->execute([
-            'phone' => $phone,
-            'user_id' => (int) $_SESSION['user_id']
-        ]);
-
-        // Save the booking against the provider whose service was selected.
-        $stmt = $pdo->prepare(
-            "INSERT INTO bookings
-                (customer_id, provider_id, service_id, booking_date,
-                 booking_time, address, notes, status)
-             VALUES
-                (:customer_id, :provider_id, :service_id, :booking_date,
-                 :booking_time, :address, :notes, 'pending')"
-        );
-        $stmt->execute([
-            'customer_id' => (int) $_SESSION['user_id'],
-            'provider_id' => (int) $service['provider_id'],
-            'service_id' => (int) $service['id'],
-            'booking_date' => $bookingDate,
-            'booking_time' => $bookingTime . ':00',
-            'address' => $address,
-            'notes' => $notes !== '' ? $notes : null
-        ]);
-
-        $id=(int)$pdo->lastInsertId();
-        if ($hasTerms) {
-            $pdo->prepare('INSERT INTO sh_terms (booking_id,offer,women,urgent,paypref) VALUES (?,?,?,?,?)')->execute([$id,$offer,$women,$urgent,$paypref]);
-        }
-        if ($audio!==null) {
-            $pdo->prepare('INSERT INTO sh_voice (booking_id,mime,clip) VALUES (?,?,?)')->execute([$id,$formats[$mime],$audio]);
-        }
-        $pdo->commit();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
-            if ($error==='') $error='Booking could not be saved. Please retry or use text instead.';
-        }
-        if ($error==='') {
-            // Booking has committed. Notification failures must not duplicate it.
-            try {
-                require_once __DIR__.'/../includes/booking_alerts.php';
-                shPrepareAlerts($pdo);
-                shRecipients($pdo,$id,'customer','requested');
-            } catch (Throwable $ignored) {error_log('Booking notification unavailable');}
-            $contact=false;
-            try {
-                $q=$pdo->prepare('SELECT phone FROM sh_contact WHERE provider_id=?');
-                $q->execute([$service['provider_id']]);
-                $contact=$q->fetchColumn();
-            } catch (Throwable $ignored) {}
-            header('Location: '.BASE_URL.($contact ? '/customer/book.php?service_id='.(int)$serviceId.'&sent='.$id : '/customer/dashboard.php?booked=1'));
-            exit;
-        }
-    }
-}
-
-$pageTitle = 'Book Service';
+$phone='';$address='';$notes='';
+$pageTitle = 'Test booking';
 require_once __DIR__ . '/../includes/header.php';
 
 ?>
@@ -285,7 +115,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     required
                                 >
                                 <div class="form-text">
-                                    This number will be shared with the provider for this booking so they can contact you.
+                                    Use a fictional phone number for this preview.
                                 </div>
                             </div>
 
@@ -332,15 +162,10 @@ require_once __DIR__ . '/../includes/header.php';
  <input type="number" id="offer" name="offer" min="1" max="9999999" class="form-control" value="<?= (int)$offer ?: '' ?>" placeholder="Optional · PKR">
 </div>
 <div class="col-md-6">
- <label for="paypref" class="form-label">Payment preference · ادائیگی</label>
- <select id="paypref" name="paypref" class="form-select">
- <?php foreach(['Discuss','Cash','JazzCash','Easypaisa'] as $mode): ?>
- <option <?= $mode===$paypref?'selected':'' ?>><?= $mode ?></option>
- <?php endforeach; ?>
- </select>
+ <select id="paypref" disabled hidden><option value=""></option></select>
+ <strong>Test only · No payment due</strong>
 </div>
 <div class="col-12">
- <small>No money is collected here. Agree on price and payment with the provider.</small>
  <label class="d-block"><input type="checkbox" id="urgent" name="urgent" <?= empty($pref['urgent'])?'disabled':'' ?> <?= $urgent?'checked':'' ?>> Urgent visit · فوری · بیړنی</label>
  <label class="d-block"><input type="checkbox" id="women" name="women" <?= empty($pref['women'])?'disabled':'' ?> <?= $women?'checked':'' ?>> Female worker requested · خاتون · ښځینه</label>
  <small>Options are declared by the provider. Availability is subject to confirmation. For emergencies use emergency services.</small>
@@ -348,7 +173,7 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="col-12">
  <fieldset id="vn"  class="rounded-4 border p-3 bg-light">
   <legend class="float-none fs-6 fw-bold">🎙 Voice note · آواز میں پیغام (optional)</legend>
-  <p class="small">Only your assigned provider can listen. Avoid private details. Up to 30 seconds or 1 MB.</p>
+  <p class="small">Preview your recording here. Avoid private details. Up to 30 seconds or 1 MB.</p>
   <button type="button" class="btn btn-primary" id="mic">🎙 Record · بولیں</button>
   <button type="button" class="btn btn-danger" id="stopMic" disabled>■ Stop · روکیں</button>
   <div id="vnStatus" class="my-2" role="status"></div>
@@ -384,7 +209,7 @@ require_once __DIR__ . '/../includes/header.php';
   if(!f.size||f.size>1048576)return tell('Choose a smaller clip, up to 1 MB.');
   try{
    const data=new DataTransfer();data.items.add(f);file.files=data.files;
-   player.src=url=URL.createObjectURL(f);player.hidden=false;tell('Ready. Listen before sending.');
+   player.src=url=URL.createObjectURL(f);player.hidden=false;tell('Ready for playback.');
   }catch{tell('Please attach an audio file instead.')}
  }
  file.onchange=()=>{const f=file.files[0];if(!f)return;
@@ -435,14 +260,26 @@ require_once __DIR__ . '/../includes/header.php';
 
                             <div class="col-12">
                                 <div class="rounded-3 bg-light p-3 mb-3 small">
- <strong>Before sending · بکنگ بھیجنے سے پہلے</strong>
- <p class="mb-1">The provider can see your name, phone, email, address, request details and attached audio. Leave out passwords, payment details and ID numbers. A request is not a confirmed visit until accepted.</p>
- <p dir="rtl" lang="ur" class="mb-1">آپ کا نام، فون، ای میل، پتہ اور منسلک آڈیو سروس دینے والے کو دکھائی دیں گے۔ تصدیق کا انتظار کریں۔</p>
- <a href="<?= BASE_URL ?>/customer/dashboard.php#phoneAlerts" target="_blank" rel="noopener">Set up optional phone alerts in My Bookings</a>
+ <strong>Use sample details only. No visit will be scheduled.</strong>
+ <p lang="ur" dir="rtl">یہ صرف مشق ہے۔ کوئی بکنگ نہیں ہوگی۔ رقم نہ دیں۔</p>
+ <p lang="ps" dir="rtl">دا یوازې تمرین دی. بکینګ نه کېږي. پیسې مه ورکوئ.</p>
 </div>
-<button class="btn btn-primary" type="submit">
-                                    Send Booking Request
-                                </button>
+<button hidden disabled type="submit">Preview</button>
+<button class="btn btn-primary" id="tryBooking" type="button">Preview test booking · مشق · تمرین</button>
+<output id="previewResult" class="d-block mt-3" aria-live="polite"></output>
+<script>
+(()=>{
+ const btn=document.getElementById('tryBooking'), form=btn.form, out=document.getElementById('previewResult');
+ function preview(){
+  if(!form.reportValidity())return;
+  const val=id=>document.getElementById(id).value;
+  out.textContent=[val('booking_date'),val('booking_time'),val('address'),val('offer')?'Proposed PKR '+val('offer'):'','Preview only. No request sent or payment taken.'].filter(Boolean).join(' · ');
+ }
+ btn.onclick=preview;
+ form.addEventListener('input',()=>out.textContent='');
+ form.addEventListener('submit',e=>{e.preventDefault();preview()},true);
+})();
+</script>
                             </div>
                         </div>
                     </form>

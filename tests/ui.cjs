@@ -65,3 +65,21 @@ async function testAreaSearch(){
  win.close()
 }
 testAreaSearch().catch(e=>{console.error(e);process.exitCode=1})
+
+{
+ const src=fs.readFileSync('customer/book.php','utf8');
+ const js=[...src.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).find(s=>s.includes('tryBooking'));
+ const [win,get]=dom(true);
+ const form=get('phone').form;
+ form.insertAdjacentHTML('beforeend','<button type="button" id="tryBooking">Try</button><output id="previewResult"></output>');
+ win.eval(js);
+ get('address').value='Hayatabad, Peshawar';
+ get('tryBooking').click();
+ assert.match(get('previewResult').textContent,/Hayatabad, Peshawar.*No request sent/);
+ assert.equal(form.dispatchEvent(new win.Event('submit',{cancelable:true})),false);
+ assert.equal(get('sh-confirm').open,false);
+ assert(!/INSERT INTO bookings|UPDATE users|shPush\(/i.test(src));
+ assert(!fs.readFileSync('help.php','utf8').includes('pilotReceipt('));
+ console.log('PASS test booking preview, implicit submit blocked, no manual receipt endpoint');
+ win.close();
+}

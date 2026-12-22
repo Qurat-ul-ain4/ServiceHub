@@ -62,7 +62,11 @@ for(const [id,role] of [[0,'guest'],[1,'provider'],[2,'customer'],[3,'admin']]){
  pilotReport($pdo,2,'customer',['topic'=>'Account','body'=>'<script>doNotRender()</script>','booking'=>0]);
  ?>`+content
  const r=await php.run({code});
- const ok=r.text.includes('Privacy notice')&&r.text.includes('Service terms')&&!r.text.includes('<script>doNotRender()')&&r.text.includes('Support inbox')===(id===3)&&r.text.includes('doNotRender')===(id===2||id===3)&&r.text.includes('>Report payment<')===(id===2)&&r.text.includes('Request identity check')===(id===1);
+ const ok=r.text.includes('Privacy notice')&&r.text.includes('Service terms')&&!r.text.includes('<script>doNotRender()')&&r.text.includes('Support inbox')===(id===3)&&r.text.includes('doNotRender')===(id===2||id===3)&&!r.text.includes('>Report payment<')&&r.text.includes('Online checkout is unavailable')&&r.text.includes('Request identity check')===(id===1);
  if(!ok||r.errors)throw Error('view '+role);console.log(ok?'PASS':'FAIL','render',role,r.errors.slice(0,130))
 }
+const booking=fs.readFileSync('customer/book.php','utf8').replace(/^require_once .*;$/gm,'');
+const denied=await php.run({code:"<?php $_SERVER['REQUEST_METHOD']='POST'; ?>"+booking});
+if(denied.httpStatusCode!==405||!denied.text.includes('No booking was created')||denied.errors)throw Error('Unexpected booking POST result '+denied.httpStatusCode+' '+denied.errors);
+console.log('PASS stale booking form rejected with 405');
 process.exit()

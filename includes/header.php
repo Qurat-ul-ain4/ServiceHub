@@ -46,3 +46,10 @@ $pageTitle = $pageTitle ?? APP_NAME;
 <body class="app-body">
 
 <?php require_once __DIR__ . '/navbar.php'; ?>
+
+<aside class="alert alert-warning text-center mb-0 rounded-0 small" role="note">
+ <strong>Test mode</strong> · New bookings are previews only. Do not pay anyone.
+ <span lang="ur" dir="rtl">صرف مشق ہے۔ رقم نہ دیں۔</span>
+ <span lang="ps" dir="rtl">یوازې تمرین دی. پیسې مه ورکوئ.</span>
+ <a class="alert-link" href="/help.php#terms">Payment policy</a>
+</aside>
